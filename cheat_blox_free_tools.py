@@ -3,47 +3,52 @@
 """
 CHEAT BLOX FREE TOOLS
 Self-Bot (Sunucu Kopyalama) | Orbs Kasma | Hesap Aktif Gösterme
-UYARI: Self-bot kullanımı Discord ToS ihlalidir. Hesabın banlanabilir.
 """
 
 import asyncio
+import base64
 import json
 import os
 import sys
 import time
-import random
 from pathlib import Path
 
-# ============================================================
-# BAŞLANGIÇ ANİMASYONU
-# ============================================================
+try:
+    import aiohttp
+except ImportError:
+    print("[!] aiohttp eksik. Kur: pip install aiohttp")
+    sys.exit(1)
+
+try:
+    import discord_self_quest
+    from discord_self_quest import QuestClient
+    ORBS_OK = True
+except ImportError:
+    ORBS_OK = False
+    print("[!] discord-self-quest eksik. Kur: pip install discord-self-quest")
+
+API = "https://discord.com/api/v10"
+TOKEN_FILE = Path.home() / ".cheat_blox_token"
+
+
 def animasyon():
     os.system("cls" if os.name == "nt" else "clear")
     print("\033[95m" + "=" * 55 + "\033[0m")
-    print("\033[95m" + "  CHEAT BLOX FREE TOOLS  " + "\033[0m")
+    print("\033[95m  CHEAT BLOX FREE TOOLS  \033[0m")
     print("\033[95m" + "=" * 55 + "\033[0m")
     print()
-    yukleme = [
+    for satir in [
         "Sistem baslatiliyor...",
         "Token dogrulaniyor...",
         "Moduller yukleniyor...",
         "Self-Bot hazir.",
         "Orbs motoru hazir.",
         "Aktif tutma servisi hazir.",
-    ]
-    for satir in yukleme:
+    ]:
         print(f"\033[92m[+]\033[0m {satir}")
-        time.sleep(0.35)
+        time.sleep(0.25)
     print()
-    print("\033[93m[!] Self-bot kullanimi Discord ToS ihlalidir.\033[0m")
-    print("\033[93m[!] Hesabin banlanabilir. Risk sana ait.\033[0m")
-    print()
-    time.sleep(1)
 
-# ============================================================
-# TOKEN YÖNETİMİ (KALICI)
-# ============================================================
-TOKEN_FILE = Path.home() / ".cheat_blox_token"
 
 def token_kaydet(token: str):
     TOKEN_FILE.write_text(token)
@@ -52,25 +57,17 @@ def token_kaydet(token: str):
     except Exception:
         pass
 
+
 def token_oku():
     if TOKEN_FILE.exists():
         return TOKEN_FILE.read_text().strip()
     return None
 
+
 def token_sil():
     if TOKEN_FILE.exists():
         TOKEN_FILE.unlink()
 
-# ============================================================
-# DISCORD SELF-BOT ÇEKİRDEĞİ
-# ============================================================
-try:
-    import aiohttp
-except ImportError:
-    print("\033[91m[!] aiohttp eksik. Kur: pip install aiohttp\033[0m")
-    sys.exit(1)
-
-API = "https://discord.com/api/v10"
 
 class SelfBot:
     def __init__(self, token: str):
@@ -88,12 +85,52 @@ class SelfBot:
         if r.status != 200:
             raise Exception(f"Token gecersiz: HTTP {r.status}")
         data = await r.json()
-        print(f"\033[92m[+]\033[0m Giris yapildi: {data.get('username')}#{data.get('discriminator', '0')}")
+        print(f"\033[92m[+]\033[0m Giris yapildi: {data.get('username')}")
         return data
 
     async def kapat(self):
         if self.session:
             await self.session.close()
+
+    # ---------- YARDIMCI: TÜM KANALLARI SİL ----------
+    async def tum_kanallari_sil(self, guild_id: str):
+        r = await self.session.get(f"{API}/guilds/{guild_id}/channels")
+        if r.status != 200:
+            print(f"\033[91m[-]\033[0m Kanallar alinamadi: HTTP {r.status}")
+            return
+        kanallar = await r.json()
+        for kanal in kanallar:
+            r2 = await self.session.delete(f"{API}/channels/{kanal['id']}")
+            if r2.status in (200, 204):
+                print(f"\033[92m[+]\033[0m Silindi: {kanal.get('name', kanal['id'])}")
+            await asyncio.sleep(0.5)
+
+    # ---------- YARDIMCI: EMOJİLERİ KOPYALA ----------
+    async def emojileri_kopyala(self, kaynak_id: str, hedef_id: str):
+        r = await self.session.get(f"{API}/guilds/{kaynak_id}/emojis")
+        if r.status != 200:
+            print(f"\033[91m[-]\033[0m Emojiler alinamadi: HTTP {r.status}")
+            return
+        emojiler = await r.json()
+        if not emojiler:
+            print("\033[93m[!]\033[0m Kaynak sunucuda emoji yok.")
+            return
+        for emoji in emojiler:
+            r2 = await self.session.get(f"https://cdn.discordapp.com/emojis/{emoji['id']}.png")
+            if r2.status != 200:
+                continue
+            img = await r2.read()
+            b64 = base64.b64encode(img).decode()
+            payload = {
+                "name": emoji["name"],
+                "image": f"data:image/png;base64,{b64}",
+            }
+            r3 = await self.session.post(f"{API}/guilds/{hedef_id}/emojis", json=payload)
+            if r3.status in (200, 201):
+                print(f"\033[92m[+]\033[0m Emoji: {emoji['name']}")
+            else:
+                print(f"\033[91m[-]\033[0m Emoji kopyalanamadi: {emoji['name']}")
+            await asyncio.sleep(0.8)
 
     # ---------- SUNUCU KOPYALAMA ----------
     async def sunucu_kopyala(self, kaynak_id: str, hedef_id: str):
@@ -113,16 +150,12 @@ class SelfBot:
         hedef = await r.json()
         print(f"\033[92m[+]\033[0m Hedef: {hedef.get('name')}")
 
-        # Yetki kontrolü
-        r = await self.session.get(f"{API}/guilds/{hedef_id}/members/@me")
-        if r.status == 200:
-            uye = await r.json()
-            if not uye.get("permissions", 0) & 0x8:
-                print("\033[93m[!]\033[0m Hedef sunucuda yonetici izni yok. Yine de denenecek.")
-        else:
-            print("\033[93m[!]\033[0m Hedef sunucuda uye bilgisi alinamadi.")
+        # 1. HEDEF SUNUCUDAKİ TÜM KANALLARI SİL
+        print("\n\033[96m[*]\033[0m Hedef sunucudaki eski kanallar siliniyor...")
+        await self.tum_kanallari_sil(hedef_id)
+        print("\033[92m[+]\033[0m Eski kanallar silindi.")
 
-        # 1. Kategorileri ve kanalları al
+        # 2. KAYNAK KANALLARI AL
         r = await self.session.get(f"{API}/guilds/{kaynak_id}/channels")
         if r.status != 200:
             print(f"\033[91m[-]\033[0m Kanallar alinamadi: HTTP {r.status}")
@@ -132,7 +165,7 @@ class SelfBot:
         kategoriler = [k for k in kanallar if k["type"] == 4]
         kategoriler.sort(key=lambda x: x.get("position", 0))
 
-        # 2. Kategorileri oluştur
+        # 3. KATEGORİLERİ OLUŞTUR
         kategori_map = {}
         for kat in kategoriler:
             payload = {
@@ -146,10 +179,10 @@ class SelfBot:
                 kategori_map[kat["id"]] = yeni["id"]
                 print(f"\033[92m[+]\033[0m Kategori: {kat['name']}")
             else:
-                print(f"\033[91m[-]\033[0m Kategori olusturulamadi: {kat['name']} (HTTP {r.status})")
+                print(f"\033[91m[-]\033[0m Kategori olusturulamadi: {kat['name']}")
             await asyncio.sleep(0.6)
 
-        # 3. Kanalları oluştur
+        # 4. KANALLARI OLUŞTUR
         for kanal in kanallar:
             if kanal["type"] == 4:
                 continue
@@ -173,78 +206,50 @@ class SelfBot:
             if r.status in (200, 201):
                 print(f"\033[92m[+]\033[0m Kanal: {kanal['name']}")
             else:
-                print(f"\033[91m[-]\033[0m Kanal olusturulamadi: {kanal['name']} (HTTP {r.status})")
+                print(f"\033[91m[-]\033[0m Kanal olusturulamadi: {kanal['name']}")
             await asyncio.sleep(0.6)
 
-        # 4. Emojileri kopyala
-        r = await self.session.get(f"{API}/guilds/{kaynak_id}/emojis")
-        if r.status == 200:
-            emojiler = await r.json()
-            for emoji in emojiler:
-                r2 = await self.session.get(f"https://cdn.discordapp.com/emojis/{emoji['id']}.png")
-                if r2.status == 200:
-                    img = await r2.read()
-                    import base64
-                    b64 = base64.b64encode(img).decode()
-                    payload = {
-                        "name": emoji["name"],
-                        "image": f"data:image/png;base64,{b64}",
-                    }
-                    r3 = await self.session.post(f"{API}/guilds/{hedef_id}/emojis", json=payload)
-                    if r3.status in (200, 201):
-                        print(f"\033[92m[+]\033[0m Emoji: {emoji['name']}")
-                    else:
-                        print(f"\033[91m[-]\033[0m Emoji kopyalanamadi: {emoji['name']}")
-                await asyncio.sleep(0.8)
+        # 5. EMOJİLERİ KOPYALA
+        print("\n\033[96m[*]\033[0m Emojiler kopyalaniyor...")
+        await self.emojileri_kopyala(kaynak_id, hedef_id)
 
         print("\n\033[92m[+]\033[0m Sunucu kopyalama tamamlandi.\033[0m")
         return True
 
-    # ---------- ORBS KASMA (GÖREV TAMAMLAMA) ----------
+    # ---------- ORBS KASMA ----------
     async def orbs_kasma(self):
-        print("\n\033[96m[*]\033[0m Orbs gorevleri taranıyor...")
-        r = await self.session.get(f"{API}/quests/@me")
-        if r.status != 200:
-            print(f"\033[91m[-]\033[0m Gorevler alinamadi: HTTP {r.status}")
-            print("\033[93m[!]\033[0m Discord gorev API'si zaman zaman degisir.")
+        if not ORBS_OK:
+            print("\033[91m[-]\033[0m discord-self-quest kurulu degil.\033[0m")
+            print("\033[93m[!]\033[0m Kur: pip install discord-self-quest\033[0m")
             return
 
-        data = await r.json()
-        gorevler = data.get("quests", []) if isinstance(data, dict) else data
-        if not gorevler:
-            print("\033[93m[!]\033[0m Aktif gorev yok.")
-            return
+        print("\n\033[96m[*]\033[0m Orbs gorevleri baslatiliyor...")
+        print("\033[93m[!]\033[0m Bu islem birkac dakika surebilir.\033[0m")
 
-        print(f"\033[92m[+]\033[0m {len(gorevler)} gorev bulundu.")
+        def on_progress(quest, current, target, percent):
+            print(f"\033[96m[*]\033[0m [{quest.name}] {current:.0f}/{target:.0f}s (%{percent}%)")
 
-        for g in gorevler:
-            qid = g.get("id")
-            ad = g.get("config", {}).get("application", {}).get("name", "Bilinmiyor")
-            durum = g.get("user_status", "UNKNOWN")
-            print(f"\n\033[96m[*]\033[0m Gorev: {ad} | Durum: {durum}")
+        try:
+            with QuestClient(token=self.token) as client:
+                user = client.login()
+                print(f"\033[92m[+]\033[0m Giris: {user.tag}")
 
-            # Gorevi kabul et
-            if durum == "NOT_ACCEPTED":
-                r2 = await self.session.post(f"{API}/quests/@me/{qid}/accept")
-                if r2.status in (200, 204):
-                    print("\033[92m[+]\033[0m Gorev kabul edildi.")
-                else:
-                    print(f"\033[91m[-]\033[0m Kabul edilemedi: HTTP {r2.status}")
+                quests = client.get_active_quests()
+                print(f"\033[92m[+]\033[0m {len(quests)} aktif gorev bulundu.")
 
-            # Ilerlemeyi tamamla (Discord API'sine gore degisir)
-            # Not: Gercek tamamlama icin oyun/aktivite gerekiyor.
-            # Burada sadece kabul ve durum kontrolu yapiliyor.
-            await asyncio.sleep(1.0)
+                for q in quests:
+                    print(f"\033[96m[*]\033[0m Gorev: {q.name} | Durum: {q.percentage}%")
 
-        print("\n\033[93m[!]\033[0m Orbs gorevleri kabul edildi. Tamamlama icin oyun/aktivite gerekir.")
-        print("\033[93m[!]\033[0m Discord gorev tamamlama API'si surekli degisiyor.")
+                completed = client.complete_all(on_progress=on_progress, verbose=False)
+                print(f"\n\033[92m[+]\033[0m {len(completed)} gorev tamamlandi.\033[0m")
+                print("\033[93m[!]\033[0m Odulleri Discord arayuzunden manuel alman gerekebilir.\033[0m")
+        except Exception as e:
+            print(f"\033[91m[-]\033[0m Orbs hatasi: {e}\033[0m")
 
     # ---------- HESAP AKTİF GÖSTERME ----------
     async def hesap_aktif(self, sure_saniye: int = 3600):
         print(f"\n\033[96m[*]\033[0m Hesap {sure_saniye} saniye aktif tutulacak...")
-        print("\033[93m[!]\033[0m Gateway baglantisi kuruluyor...")
 
-        # Gateway URL al
         r = await self.session.get(f"{API}/gateway")
         if r.status != 200:
             print(f"\033[91m[-]\033[0m Gateway alinamadi: HTTP {r.status}")
@@ -261,7 +266,6 @@ class SelfBot:
                 hello = json.loads(await ws.recv())
                 heartbeat = hello.get("d", {}).get("heartbeat_interval", 41250) / 1000
 
-                # Identify
                 identify = {
                     "op": 2,
                     "d": {
@@ -283,15 +287,13 @@ class SelfBot:
         except Exception as e:
             print(f"\033[91m[-]\033[0m Gateway hatasi: {e}")
 
-# ============================================================
-# ANA MENÜ
-# ============================================================
+
 async def main():
     animasyon()
 
     token = token_oku()
     if token:
-        print(f"\033[92m[+]\033[0m Kayitli token bulundu: {token[:20]}...")
+        print(f"\033[92m[+]\033[0m Kayitli token bulundu.")
         secim = input("\033[93m[?]\033[0m Kayitli token kullanilsin mi? (e/h): ").strip().lower()
         if secim != "e":
             token = None
@@ -347,6 +349,7 @@ async def main():
             print("\033[91m[-]\033[0m Gecersiz secim.\033[0m")
 
     await bot.kapat()
+
 
 if __name__ == "__main__":
     try:
